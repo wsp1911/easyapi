@@ -117,7 +117,9 @@ async fn proxy_models(
         .get(url)
         .header(header::AUTHORIZATION, format!("Bearer {token}"));
     for (name, value) in &parts.headers {
-        if should_forward_request_header(name) {
+        if should_forward_request_header(name)
+            && !(account_id.is_some() && is_codex_oauth_header(name))
+        {
             builder = builder.header(name, value);
         }
     }
@@ -128,7 +130,10 @@ async fn proxy_models(
         builder = builder
             .header("chatgpt-account-id", account_id)
             .header("originator", crate::codex_oauth::CODEX_OAUTH_ORIGINATOR)
-            .header("version", crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION);
+            .header(
+                "version",
+                state.proxy_settings().codex_oauth_client_version(),
+            );
     }
 
     let upstream = match builder.send().await {
@@ -264,9 +269,11 @@ async fn proxy_post_endpoint(
             json!({"error": {"message": "No active provider is configured in EasyAPI", "type": "easyapi_configuration_error"}}),
         );
     };
-    // Keep one retry budget for the lifetime of this request. Settings changes
-    // should only affect requests that start afterwards.
-    let capacity_retry_count = state.proxy_settings().capacity_retry_count;
+    // Keep settings consistent for the lifetime of this request, including retries.
+    // Settings changes should only affect requests that start afterwards.
+    let proxy_settings = state.proxy_settings();
+    let capacity_retry_count = proxy_settings.capacity_retry_count;
+    let codex_oauth_client_version = proxy_settings.codex_oauth_client_version();
 
     let mut upstream_url = route.upstream_url(&provider);
     if crate::network::points_to_listener(&upstream_url, &state.listen_address) {
@@ -327,6 +334,7 @@ async fn proxy_post_endpoint(
         &provider.headers,
         account_id.as_deref(),
         normalize_codex_request,
+        codex_oauth_client_version,
     );
 
     let mut incoming = body.into_data_stream();
@@ -482,6 +490,7 @@ async fn proxy_post_endpoint(
             &provider.headers,
             account_id.as_deref(),
             normalize_codex_request,
+            codex_oauth_client_version,
         );
         upstream_result = builder
             .body(reqwest::Body::wrap_stream(futures_util::stream::iter(
@@ -614,6 +623,7 @@ async fn proxy_post_endpoint(
                 &provider.headers,
                 account_id.as_deref(),
                 normalize_codex_request,
+                codex_oauth_client_version,
             );
             upstream = Some(
                 match builder
@@ -808,12 +818,15 @@ fn build_responses_request(
     provider_headers: &HeaderMap,
     account_id: Option<&str>,
     body_rewritten: bool,
+    codex_oauth_client_version: &str,
 ) -> reqwest::RequestBuilder {
     let mut builder = client
         .post(url)
         .header(header::AUTHORIZATION, format!("Bearer {token}"));
     for (name, value) in request_headers {
-        if should_forward_request_header_for_body(name, body_rewritten) {
+        if should_forward_request_header_for_body(name, body_rewritten)
+            && !(account_id.is_some() && is_codex_oauth_header(name))
+        {
             builder = builder.header(name, value);
         }
     }
@@ -824,7 +837,7 @@ fn build_responses_request(
         builder = builder
             .header("chatgpt-account-id", account_id)
             .header("originator", crate::codex_oauth::CODEX_OAUTH_ORIGINATOR)
-            .header("version", crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION);
+            .header("version", codex_oauth_client_version);
     }
     builder
 }
@@ -1020,6 +1033,13 @@ fn is_sse_prefix(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"data:")
         || bytes.starts_with(b"\r\nevent:")
         || bytes.starts_with(b"\r\ndata:")
+}
+
+fn is_codex_oauth_header(name: &HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "version" | "originator" | "chatgpt-account-id"
+    )
 }
 
 fn should_forward_request_header(name: &HeaderName) -> bool {
@@ -2092,6 +2112,62 @@ mod tests {
             &header::CONTENT_LENGTH,
             true
         ));
+    }
+
+    #[test]
+    fn configured_oauth_version_overrides_incoming_headers_without_affecting_api_keys() {
+        let client = reqwest::Client::new();
+        let mut incoming = HeaderMap::new();
+        incoming.insert("version", "0.1.0".parse().unwrap());
+        incoming.insert("originator", "incoming-client".parse().unwrap());
+        incoming.insert("chatgpt-account-id", "incoming-account".parse().unwrap());
+        for settings in [
+            crate::models::ProxySettings::default(),
+            crate::models::ProxySettings {
+                codex_oauth_client_version: "9.8.7".to_string(),
+                ..Default::default()
+            },
+        ] {
+            for path in ["responses", "responses/compact"] {
+                let request = build_responses_request(
+                    &client,
+                    &format!("http://localhost/{path}"),
+                    "token",
+                    &incoming,
+                    &HeaderMap::new(),
+                    Some("oauth-account"),
+                    true,
+                    settings.codex_oauth_client_version(),
+                )
+                .build()
+                .unwrap();
+                let headers = request.headers();
+                assert_eq!(headers["version"], settings.codex_oauth_client_version());
+                assert_eq!(headers.get_all("version").iter().count(), 1);
+                assert_eq!(
+                    headers["originator"],
+                    crate::codex_oauth::CODEX_OAUTH_ORIGINATOR
+                );
+                assert_eq!(headers.get_all("originator").iter().count(), 1);
+                assert_eq!(headers["chatgpt-account-id"], "oauth-account");
+                assert_eq!(headers.get_all("chatgpt-account-id").iter().count(), 1);
+            }
+            for incoming in [&incoming, &HeaderMap::new()] {
+                let request = build_responses_request(
+                    &client,
+                    "http://localhost/responses",
+                    "token",
+                    incoming,
+                    &HeaderMap::new(),
+                    None,
+                    false,
+                    settings.codex_oauth_client_version(),
+                )
+                .build()
+                .unwrap();
+                assert_eq!(request.headers().get("version"), incoming.get("version"));
+            }
+        }
     }
 
     #[test]

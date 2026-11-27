@@ -165,6 +165,8 @@ model = "your-model-name"
 
 网络设置会持久保存，并应用到后续 API 请求、模型列表、连接测试、生图、改图和 OAuth 登录 / Token 刷新；已开始的请求继续使用原客户端。上游连接超时仍只限制建立连接阶段，OAuth 请求另有 30 秒总超时。容量限制重试次数可在同一页面设置为 0–10 次，默认 5 次；设置为 0 会关闭容量错误自动重试，超过第 5 次后继续使用 16 秒间隔。
 
+“设置 → Codex OAuth → 客户端版本号”可覆盖官方订阅请求发送的 `version` 请求头。留空时使用 EasyAPI 内置版本；清空并保存即可恢复默认，并随以后应用升级更新。版本号从 [Codex 官方 GitHub Releases 的最新稳定版](https://github.com/openai/codex/releases/latest) 获取，填写 `x.y.z` 形式的版号，去掉发布标签的 `rust-v` 前缀，不使用 alpha / beta 预发布版本。该设置保存在本机，保存后对新的 OAuth 代理请求（包括 Responses 和 compact）、模型列表和连接测试生效；同一请求的自动重试沿用请求开始时的版本。API Key Provider 和 OAuth 登录 / Token 刷新不受此版本号影响。
+
 三个地址的用途不同：
 
 | 配置位置 | 示例 | 用途 |

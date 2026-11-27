@@ -111,6 +111,18 @@ pub struct ProxySettings {
     pub proxy_url: String,
     #[serde(default = "default_capacity_retry_count")]
     pub capacity_retry_count: u32,
+    #[serde(default)]
+    pub codex_oauth_client_version: String,
+}
+
+impl ProxySettings {
+    pub fn codex_oauth_client_version(&self) -> &str {
+        if self.codex_oauth_client_version.is_empty() {
+            crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION
+        } else {
+            &self.codex_oauth_client_version
+        }
+    }
 }
 
 pub const DEFAULT_CAPACITY_RETRY_COUNT: u32 = 5;

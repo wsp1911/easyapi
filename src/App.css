@@ -71,6 +71,7 @@ body { overflow: hidden; }
 .page-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--openbitfun-color-content-muted); font-size: 12px; line-height: 1.6; }
 .page-note > [data-openbitfun-component="icon"] { flex: 0 0 auto; margin-top: 2px; }
 .settings-page { max-width: 900px; }
+.settings-help-link { color: var(--openbitfun-color-content-primary); text-underline-offset: 3px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .dialog-form { display: contents; }
 .header-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: center; gap: 8px; }

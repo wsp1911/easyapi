@@ -21,6 +21,7 @@ type Page = "overview" | "providers" | "requests" | "stats" | "setup" | "setting
 type ThemeMode = "dark" | "light";
 
 const themeStorageKey = "easyapi-theme";
+const codexReleasesUrl = "https://github.com/openai/codex/releases/latest";
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === "undefined") return "dark";
@@ -159,7 +160,7 @@ export default function App() {
   async function saveProxySettings(settings: ProxySettings) {
     const next = await api.setProxySettings(settings);
     setProxySettings(next);
-    setNotice("网络设置已保存，将应用到后续 API 和 OAuth 请求");
+    setNotice("设置已保存，将应用到后续 API 和 OAuth 请求");
   }
 
   const pages: { id: Page; label: string; icon: typeof Home; group: "workspace" | "app" }[] = [
@@ -693,6 +694,7 @@ function SettingsPage({ settings, theme, onThemeChange, onSave }: {
 }) {
   const [value, setValue] = useState("15");
   const [capacityRetryValue, setCapacityRetryValue] = useState("5");
+  const [codexOauthClientVersion, setCodexOauthClientVersion] = useState("");
   const [proxyMode, setProxyMode] = useState<ProxySettings["proxyMode"]>("system");
   const [proxyUrl, setProxyUrl] = useState("");
   const [saving, setSaving] = useState(false);
@@ -702,6 +704,7 @@ function SettingsPage({ settings, theme, onThemeChange, onSave }: {
     if (settings) {
       setValue(String(settings.upstreamConnectTimeoutSeconds));
       setCapacityRetryValue(String(settings.capacityRetryCount));
+      setCodexOauthClientVersion(settings.codexOauthClientVersion);
       setProxyMode(settings.proxyMode);
       setProxyUrl(settings.proxyUrl);
     }
@@ -723,10 +726,15 @@ function SettingsPage({ settings, theme, onThemeChange, onSave }: {
       setError("请输入代理地址，例如 http://127.0.0.1:7897");
       return;
     }
+    const clientVersion = codexOauthClientVersion.trim();
+    if (clientVersion && (clientVersion.length > 64 || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(clientVersion))) {
+      setError("Codex OAuth 客户端版本号必须为 x.y.z 格式的稳定版号，或留空使用内置版本");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSave({ upstreamConnectTimeoutSeconds: seconds, proxyMode, proxyUrl: proxyUrl.trim(), capacityRetryCount });
+      await onSave({ upstreamConnectTimeoutSeconds: seconds, proxyMode, proxyUrl: proxyUrl.trim(), capacityRetryCount, codexOauthClientVersion: clientVersion });
     } catch (saveError) {
       setError(errorText(saveError));
     } finally {
@@ -735,7 +743,7 @@ function SettingsPage({ settings, theme, onThemeChange, onSave }: {
   }
 
   return <section className="page-stack settings-page">
-    <PageHeader title="设置" subtitle="个性化外观与上游网络。" />
+    <PageHeader title="设置" subtitle="个性化外观、上游网络与 Codex OAuth。" />
     <FormSection title="外观" description="主题偏好自动保存到本机。" leading={<Icon name="palette" size="sm" />}>
       <FieldGroup appearance="subtle"><FieldRow><Field orientation="horizontal" label="界面主题" description="选择适合当前环境的明暗外观。" controlWidth="auto"><SegmentedControl aria-label="界面主题" value={theme} onValueChange={value => onThemeChange(value as ThemeMode)} options={[{ value: "light", label: "浅色", icon: <Icon glyph={Sun} size="xs" /> }, { value: "dark", label: "深色", icon: <Icon glyph={Moon} size="xs" /> }]} /></Field></FieldRow></FieldGroup>
     </FormSection>
@@ -749,8 +757,14 @@ function SettingsPage({ settings, theme, onThemeChange, onSave }: {
         </FieldGroup>
         <p className="page-note"><Icon name="info" size="xs" />127.0.0.1、localhost 和 ::1 等本机服务始终直连。</p>
       </FormSection>
+      <FormSection title="Codex OAuth" description="用于 ChatGPT 官方订阅的客户端版本标识。保存后应用到后续请求。" leading={<Icon name="terminal" size="sm" />}>
+        <FieldGroup appearance="subtle">
+          <FieldRow><Field orientation="horizontal" label="客户端版本号" description="留空跟随 EasyAPI 内置版本；清空并保存可恢复默认。仅影响官方订阅的代理请求、模型列表和连接测试。" controlWidth="auto"><Input aria-label="Codex OAuth 客户端版本号" value={codexOauthClientVersion} onValueChange={setCodexOauthClientVersion} placeholder="留空使用内置版本" autoComplete="off" spellCheck={false} maxLength={64} disabled={!settings || saving} /></Field></FieldRow>
+        </FieldGroup>
+        <p className="page-note"><Icon name="info" size="xs" /><span>版本号从 <a className="settings-help-link" href={codexReleasesUrl} target="_blank" rel="noreferrer" onClick={event => { if (isTauri()) { event.preventDefault(); void openUrl(codexReleasesUrl).catch(openError => setError(errorText(openError))); } }}>Codex 官方 GitHub Releases</a> 的最新稳定版获取。填写 x.y.z 形式的版本号，去掉发布标签的 rust-v 前缀，不要填写 alpha / beta 预发布版本。</span></p>
+      </FormSection>
       {error && <Alert tone="error" message={error} />}
-      <div className="form-actions"><Button type="submit" variant="primary" disabled={!settings} loading={saving}>保存网络设置</Button></div>
+      <div className="form-actions"><Button type="submit" variant="primary" disabled={!settings} loading={saving}>保存设置</Button></div>
     </form>
   </section>;
 }

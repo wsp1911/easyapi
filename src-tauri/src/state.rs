@@ -405,15 +405,34 @@ mod tests {
             proxy_mode: crate::models::ProxyMode::Manual,
             proxy_url: "socks5h://127.0.0.1:7897".to_string(),
             capacity_retry_count: 2,
+            codex_oauth_client_version: " 9.8.7 ".to_string(),
         };
         state.set_proxy_settings(settings).unwrap();
         let saved = state.proxy_settings();
+        assert_eq!(saved.codex_oauth_client_version, "9.8.7");
+        assert_eq!(saved.codex_oauth_client_version(), "9.8.7");
         let mut invalid = saved.clone();
         invalid.proxy_url = "http://127.0.0.1:8787".to_string();
         assert!(state.set_proxy_settings(invalid).is_err());
         assert_eq!(state.proxy_settings(), saved);
-        let restored = AppState::new(db, "127.0.0.1:8787".to_string(), oauth()).unwrap();
+        let mut invalid_version = saved.clone();
+        invalid_version.codex_oauth_client_version = "invalid".to_string();
+        assert!(state.set_proxy_settings(invalid_version).is_err());
+        assert_eq!(state.proxy_settings(), saved);
+        let restored = AppState::new(db.clone(), "127.0.0.1:8787".to_string(), oauth()).unwrap();
         assert_eq!(restored.proxy_settings(), saved);
+        let mut reset = saved;
+        reset.codex_oauth_client_version.clear();
+        restored.set_proxy_settings(reset).unwrap();
+        let restored = AppState::new(db, "127.0.0.1:8787".to_string(), oauth()).unwrap();
+        assert!(restored
+            .proxy_settings()
+            .codex_oauth_client_version
+            .is_empty());
+        assert_eq!(
+            restored.proxy_settings().codex_oauth_client_version(),
+            crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION
+        );
     }
 
     #[test]
@@ -430,6 +449,11 @@ mod tests {
         assert_eq!(
             state.proxy_settings().capacity_retry_count,
             crate::models::DEFAULT_CAPACITY_RETRY_COUNT
+        );
+        assert!(state.proxy_settings().codex_oauth_client_version.is_empty());
+        assert_eq!(
+            state.proxy_settings().codex_oauth_client_version(),
+            crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION
         );
     }
 

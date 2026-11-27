@@ -65,6 +65,7 @@ export type ProxySettings = {
   proxyMode: "system" | "direct" | "manual";
   proxyUrl: string;
   capacityRetryCount: number;
+  codexOauthClientVersion: string;
 };
 
 export type RequestCapture = {

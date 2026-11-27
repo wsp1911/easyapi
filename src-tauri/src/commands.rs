@@ -329,7 +329,10 @@ pub async fn test_provider(
         request = request
             .header("chatgpt-account-id", account_id)
             .header("originator", crate::codex_oauth::CODEX_OAUTH_ORIGINATOR)
-            .header("version", crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION);
+            .header(
+                "version",
+                state.proxy_settings().codex_oauth_client_version(),
+            );
     }
     match request.send().await {
         Ok(response) => {
@@ -393,7 +396,10 @@ pub async fn list_provider_models(
         request = request
             .header("chatgpt-account-id", account_id)
             .header("originator", crate::codex_oauth::CODEX_OAUTH_ORIGINATOR)
-            .header("version", crate::codex_oauth::CODEX_OAUTH_CLIENT_VERSION);
+            .header(
+                "version",
+                state.proxy_settings().codex_oauth_client_version(),
+            );
     }
 
     let response = request.send().await.map_err(|error| {

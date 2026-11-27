@@ -17,6 +17,7 @@ impl Default for ProxySettings {
             proxy_mode: ProxyMode::System,
             proxy_url: String::new(),
             capacity_retry_count: DEFAULT_CAPACITY_RETRY_COUNT,
+            codex_oauth_client_version: String::new(),
         }
     }
 }
@@ -106,6 +107,21 @@ pub fn points_to_listener(url: &str, listen_address: &str) -> bool {
 }
 
 fn validate_settings(settings: &mut ProxySettings, listen_address: &str) -> Result<(), String> {
+    settings.codex_oauth_client_version = settings.codex_oauth_client_version.trim().to_string();
+    let version = &settings.codex_oauth_client_version;
+    if !version.is_empty()
+        && (version.len() > 64
+            || version.split('.').count() != 3
+            || !version.split('.').all(|part| {
+                !part.is_empty()
+                    && part.bytes().all(|byte| byte.is_ascii_digit())
+                    && (part.len() == 1 || !part.starts_with('0'))
+            }))
+    {
+        return Err(
+            "Codex OAuth 客户端版本号必须为 x.y.z 格式的稳定版号，或留空使用内置版本".to_string(),
+        );
+    }
     if !(MIN_CONNECT_TIMEOUT_SECONDS..=MAX_CONNECT_TIMEOUT_SECONDS)
         .contains(&settings.upstream_connect_timeout_seconds)
     {
@@ -195,6 +211,45 @@ mod tests {
             ..Default::default()
         };
         assert!(validate_settings(&mut settings, "127.0.0.1:8787").is_err());
+    }
+
+    #[test]
+    fn validates_and_normalizes_codex_oauth_client_version() {
+        for proxy_mode in [ProxyMode::System, ProxyMode::Direct, ProxyMode::Manual] {
+            for version in ["", "  ", "0.172.0", " 1.2.3 "] {
+                let mut settings = ProxySettings {
+                    proxy_mode,
+                    proxy_url: "http://127.0.0.1:7897".to_string(),
+                    codex_oauth_client_version: version.to_string(),
+                    ..Default::default()
+                };
+                validate_settings(&mut settings, "127.0.0.1:8787").unwrap();
+                assert_eq!(settings.codex_oauth_client_version, version.trim());
+            }
+            for version in [
+                "rust-v0.172.0",
+                "v0.172.0",
+                "0.172",
+                "0.172.0.1",
+                "0.172.0-alpha.1",
+                "0.172.0+build",
+                "0.172.01",
+                "0.172.0\r\nx-injected: value",
+                "0..0",
+                "１.2.3",
+            ] {
+                let mut settings = ProxySettings {
+                    proxy_mode,
+                    proxy_url: "http://127.0.0.1:7897".to_string(),
+                    codex_oauth_client_version: version.to_string(),
+                    ..Default::default()
+                };
+                assert!(
+                    validate_settings(&mut settings, "127.0.0.1:8787").is_err(),
+                    "{version:?}"
+                );
+            }
+        }
     }
 
     #[test]
