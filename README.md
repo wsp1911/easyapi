@@ -19,7 +19,7 @@ EasyAPI 是一个面向 Codex Responses API 的 Windows / macOS 本地代理，m
 - 可选记录 Responses 请求和响应的原始内容，默认关闭
 - 请求记录支持多选、全选、反选、复制及 JSON / CSV 导出；详情支持复制和保存请求、响应原文
 - 本地代理 Bearer Token 验证
-- 系统托盘 / macOS 菜单栏常驻；关闭窗口只会隐藏，macOS 可通过 Dock 图标重新打开
+- 系统托盘 / macOS 菜单栏常驻。Windows 关闭窗口后隐藏到托盘，macOS 关闭窗口后最小化到 Dock；使用托盘菜单或侧栏可完全退出
 - 手动连接测试
 - Codex 官方 ChatGPT Plus/Pro 订阅 OAuth 登录，自动刷新 access token
 - 官方订阅也作为 EasyAPI 内部 Provider，可在不重启 Codex 的情况下切换
@@ -28,7 +28,7 @@ EasyAPI 是一个面向 Codex Responses API 的 Windows / macOS 本地代理，m
 - Codex 配置和平台对应的环境变量命令生成（Windows PowerShell / macOS zsh）
 - Codex 配置页提供 `env_key` 本地认证配置，以及 Windows / macOS 对应的本机地址绕过代理命令
 - 上游网络可选择系统代理、直连或手动 HTTP / HTTPS / SOCKS5 代理；本机上游服务始终绕过代理
-- 界面复用 OpenBitFun Design System，支持深色 / 浅色主题切换并记住本机偏好
+- Iced 原生桌面工作台，支持深色 / 浅色主题切换，并将偏好保存在本机
 
 ## 明确不做的事情
 
@@ -43,9 +43,7 @@ EasyAPI 是一个面向 Codex Responses API 的 Windows / macOS 本地代理，m
 ## 技术栈
 
 - Rust、Tokio、Axum、Reqwest
-- Tauri 2
-- React 19、TypeScript、Vite
-- OpenBitFun Design System（`@openbitfun/ui`、`@openbitfun/design-tokens`、`@openbitfun/theme-openbitfun`）
+- Iced 0.14（原生界面）、tray-icon（托盘）、rfd（保存对话框）
 - SQLite（rusqlite）
 - Windows Credential Manager / macOS Keychain（keyring）
 
@@ -54,51 +52,30 @@ EasyAPI 是一个面向 Codex Responses API 的 Windows / macOS 本地代理，m
 要求：
 
 - Rust stable
-- Node.js 22+
-- pnpm 10
-- Windows：WebView2、Visual Studio C++ Build Tools
-- macOS 11 或更新版本：Xcode Command Line Tools（`xcode-select --install`）；使用系统内置 WKWebView，无需 WebView2
+- Windows：Visual Studio C++ Build Tools
+- macOS 11 或更新版本：Xcode Command Line Tools（`xcode-select --install`）
 
-安装依赖：
+在仓库根目录运行：
 
 ```sh
-pnpm install
-```
-
-开发模式：
-
-```sh
-pnpm tauri dev
-```
-
-前端构建：
-
-```sh
-pnpm build
-```
-
-前端导出逻辑测试：
-
-```sh
-pnpm test
-```
-
-Rust 检查和测试：
-
-```sh
-cargo check --manifest-path src-tauri/Cargo.toml --locked
-cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo run --locked
+cargo check --locked --all-targets
+cargo test --locked
 ```
 
 集成测试使用 `127.0.0.1` 上的模拟上游；EasyAPI 访问回环地址时始终直连，不受系统代理影响。
 
-完整桌面构建：
+构建安装包：
 
 ```sh
-pnpm tauri build
+cargo install cargo-packager --version 0.11.8 --locked
+# macOS Apple Silicon
+CI=true cargo packager --release --formats dmg
+# Windows x64（MSI 构建需要 WiX 所用的 VBScript 支持）
+cargo packager --release --formats nsis,wix
 ```
 
-在 Apple Silicon Mac 上构建会生成 ARM64 架构的 `.app` 和 `.dmg`，位于 `src-tauri/target/release/bundle/`。CI 检查 Windows 和 Apple Silicon Mac；nightly 构建会在同一个 Release 中提供 Windows EXE/MSI 安装包及 Apple Silicon DMG（`aarch64`）。不构建 Intel Mac 安装包。
+安装包位于 `target/bundle/`。CI 检查 Windows 和 Apple Silicon Mac。Nightly 在同一个 Release 提供 Windows EXE / MSI 和 Apple Silicon DMG。
 
 当前 macOS 安装包尚未配置 Developer ID 签名和 Apple 公证。下载后先将 `EasyAPI.app` 拖入“应用程序”；如果首次打开被 Gatekeeper 拦截，在确认下载来源后，可在“系统设置 → 隐私与安全性”中选择“仍要打开”。首次保存或读取 API Key 时，系统可能要求允许 EasyAPI 访问登录钥匙串。
 
@@ -290,7 +267,7 @@ service = easyapi
 username = provider:<provider-id>
 ```
 
-应用数据位于 Tauri 应用数据目录。Windows 默认通常是：
+应用沿用 `com.wsp.easyapi` 数据目录。Windows 默认路径为：
 
 ```text
 %APPDATA%\com.wsp.easyapi\easyapi.sqlite3
@@ -329,7 +306,7 @@ ChatGPT OAuth 的 access/refresh token 保存在应用数据目录的 `codex_oau
 
 内容文件位于 SQLite 数据库同级的 `captures` 目录。内容记录默认关闭；启用后不会设置大小或数量上限，直到你在请求记录页手动清空。
 
-请求记录页可选择单条或多条记录，批量复制为 JSON，或通过系统保存对话框导出 JSON / CSV。未选择记录时，导出范围为全部记录；选择后仅导出所选记录。JSON 和复制默认包含已记录的请求与响应正文，可取消勾选以仅输出元数据。正文未记录时不会补录；读取失败会在对应记录的 `captureReadError` 中说明。CSV 仅包含元数据和 Token 用量，使用带 BOM 的 UTF-8 编码，适合在 Excel 中打开。详情中的“复制请求 / 响应”和“保存原文”保留已读取的 JSON 或 SSE 文本，不作格式化。
+请求记录页可选择单条或多条记录，批量复制为 JSON，或通过系统保存对话框导出 JSON / CSV。未选择记录时，导出范围为全部记录；选择后仅导出所选记录。JSON 和复制默认包含已记录的请求与响应正文，可取消勾选以仅输出元数据。正文未记录时不会补录；读取失败会在对应记录的 `captureReadError` 中说明。CSV 仅包含元数据和 Token 用量，使用带 BOM 的 UTF-8 编码，适合在 Excel 中打开。长正文可按段浏览。“复制原文”和“保存原文”提供完整的 JSON 或 SSE 文本。
 
 无论是否开启内容记录，都不会保存：
 
@@ -340,16 +317,13 @@ ChatGPT OAuth 的 access/refresh token 保存在应用数据目录的 `codex_oau
 
 ```text
 src/
-  App.tsx             React 主界面
-  App.css             界面样式
-  api.ts              Tauri 命令封装
-
-src-tauri/src/
-  lib.rs              Tauri 生命周期、代理启动、托盘
-  commands.rs         Provider、测试、配置等 Tauri 命令
-  models.rs           前后端数据结构
+  main.rs             桌面应用入口
+  desktop/            Iced 界面、窗口与托盘、代理启动
+  commands.rs         Provider、测试和用户配置操作
+  models.rs           数据结构
   state.rs            Provider 快照、运行状态、凭据库
   proxy/mod.rs        Responses 流式代理
+  request_export.rs   请求导出序列化与保存对话框配置
   storage/database.rs SQLite 数据层
 ```
 
@@ -366,13 +340,6 @@ src-tauri/src/
 - 平台配置命令生成；在 macOS 上验证 zsh 命令可重复执行、保留原有配置并正确转义 Token
 - HTTP 代理和 SOCKS5 远端 DNS 的实际请求转发、本机上游绕过代理、网络设置持久化和旧超时配置迁移
 - 检测并拒绝 Provider 指向 EasyAPI 自身的请求回环
+- JSON 原文和部分读取失败导出，以及 CSV 编码、转义和公式保护
 
 测试不会调用真实模型 API。
-
-### 前端设计系统
-
-界面使用 `@openbitfun/ui` 的导航、列表、表单、选择菜单、弹窗和配置向导。
-`src/App.css` 只负责产品布局和数据表格，不覆盖组件内部按钮、输入框、状态标签等外观。
-三个依赖包的离线分发快照位于 `vendor/openbitfun/`；其中的 `dist/` 需要随仓库提交，
-干净检出后运行 `pnpm install --frozen-lockfile` 即可构建，不依赖本机的 OpenBitFun 仓库路径。
-快照保留上游 JS、CSS、类型声明及许可证，包清单移除了不适用于分发快照的源码构建脚本和开发依赖。
